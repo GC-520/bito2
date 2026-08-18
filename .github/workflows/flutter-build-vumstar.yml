@@ -223,7 +223,7 @@ jobs:
         uses: actions/download-artifact@master
         if: ${{ inputs.upload-artifact }}
         with:
-          name: topmostwindow-artifacts
+          name: topmostwindow-artifacts-x64
           path: "./rustdesk"
 
       - name: Upload unsigned
