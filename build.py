@@ -56,11 +56,85 @@ def system2(cmd):
 
 
 def get_version():
+    v = os.environ.get("VERSION")
+    if v:
+        return v.strip()
     with open("Cargo.toml", encoding="utf-8") as fh:
         for line in fh:
             if line.startswith("version"):
                 return line.replace("version", "").replace("=", "").replace('"', '').strip()
     return ''
+
+
+def _sync_file_version(path, pattern_replacer):
+    """Apply a replacer function to the contents of `path` if they differ.
+
+    pattern_replacer(text) -> new_text. We pass the whole file so that the
+    caller can use `count=1` on `re.sub` and avoid rewriting unrelated
+    `version` lines in dependency tables / feature sections.
+    """
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, encoding="utf-8") as fh:
+            original = fh.read()
+    except OSError:
+        return
+    new_text = pattern_replacer(original)
+    if new_text != original:
+        with open(path, 'w', encoding="utf-8") as fh:
+            fh.write(new_text)
+
+
+def sync_version_to_sources(version):
+    """When VERSION is forced by the CI environment, rewrite Cargo.toml and
+    flutter/pubspec.yaml so that:
+      * the Rust binary (CARGO_PKG_VERSION) reports the chosen version;
+      * Flutter app (about dialog / macOS bundle / Android versionName) reports
+        the chosen version, including a monotonic +build suffix preserved from
+        the existing pubspec entry when the VERSION has no suffix.
+    """
+    if not version:
+        return
+    if '+' in version:
+        semver, build_suffix = version.split('+', 1)
+    else:
+        semver, build_suffix = version, None
+    # Cargo.toml: replace only the first occurrence of a bare `version = "..."`
+    # at column 0 of the [package] section. re.sub with count=1 guarantees we
+    # never touch any `version = "..."` inside a dependency table.
+    def _cargo_replacer(text):
+        return re.sub(
+            r'^(version\s*=\s*)"[^"]*"',
+            lambda m: f'{m.group(1)}"{semver}"',
+            text,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    _sync_file_version('Cargo.toml', _cargo_replacer)
+
+    # flutter/pubspec.yaml: replace only the first top-level `version:` line.
+    def _pubspec_replacer(text):
+        def _sub(match):
+            prefix = match.group(1)
+            old = match.group(2)
+            rest = match.group(3)
+            if build_suffix:
+                new_ver = f'{semver}+{build_suffix}'
+            else:
+                old_build = ''
+                if '+' in old:
+                    old_build = old.split('+', 1)[1]
+                new_ver = f'{semver}+{old_build}' if old_build else semver
+            return f'{prefix}{new_ver}{rest}'
+        return re.sub(
+            r'^(\s*version:\s*)([^\s#]+)(.*)$',
+            _sub,
+            text,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    _sync_file_version('flutter/pubspec.yaml', _pubspec_replacer)
 
 
 def parse_rc_features(feature):
@@ -980,6 +1054,9 @@ def main():
     if os.path.isfile('/usr/bin/pacman'):
         system2('git checkout src/ui/common.tis')
     version = get_version()
+    sync_version_to_sources(version)
+    # Re-read after sync so any preserved build suffix on Cargo.toml still
+    # reflects VERSION (get_version now returns the canonical choice above).
     features = ','.join(get_features(args))
     flutter = args.flutter
     if not flutter:

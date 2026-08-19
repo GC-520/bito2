@@ -1029,6 +1029,17 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Sync Cargo.toml / pubspec.yaml versions to env.VERSION
+        run: |
+          python3 - <<'PY'
+          import sys, pathlib
+          sys.path.insert(0, str(pathlib.Path(r"${{ github.workspace }}").resolve()))
+          import build
+          v = build.get_version()
+          print(f"Resolved version: {v!r}")
+          build.sync_version_to_sources(v)
+          PY
+
       - name: Install flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -1301,6 +1312,17 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           submodules: recursive
+
+      - name: Sync Cargo.toml / pubspec.yaml versions to env.VERSION
+        run: |
+          python3 - <<'PY'
+          import sys, pathlib
+          sys.path.insert(0, str(pathlib.Path(r"${{ github.workspace }}").resolve()))
+          import build
+          v = build.get_version()
+          print(f"Resolved version: {v!r}")
+          build.sync_version_to_sources(v)
+          PY
 
       - name: Install flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
